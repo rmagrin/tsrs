@@ -28,7 +28,7 @@
       "repo": "https://github.com/statelyai/xstate.git",
       "commit": "fbee62e7c1586315ed478c2fedf530d7e0ff5a3e",
       "project": ".",
-      "install": "PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true pnpm --pm-on-fail=ignore dlx $(node -p 'require(\"./package.json\").packageManager') install"
+      "install": "pnpm --pm-on-fail=ignore dlx $(node -p 'require(\"./package.json\").packageManager') install --frozen-lockfile --ignore-scripts && node_modules/.bin/preconstruct dev"
     },
     {
       "name": "webpack",
