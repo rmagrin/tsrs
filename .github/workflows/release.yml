@@ -241,8 +241,10 @@ jobs:
         shell: bash
         run: |
           llvm=$(rustc -vV | sed -n 's/^LLVM version: //p')
-          test -n "$llvm"
-          echo "version=$llvm" >> "$GITHUB_OUTPUT"
+          name="LLVM-$llvm-Linux-$RUNNER_ARCH"
+          test -s ".github/bolt/$name.sha256" || { echo "::error::Missing BOLT checksums for $name"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "tag=llvmorg-$llvm" >> "$GITHUB_OUTPUT"
 
       - name: Cache BOLT
         if: runner.os == 'Linux'
@@ -253,30 +255,42 @@ jobs:
             ${{ runner.temp }}/llvm/bin/llvm-bolt
             ${{ runner.temp }}/llvm/bin/merge-fdata
             ${{ runner.temp }}/llvm/lib/libbolt_rt_instr.a
-          key: release-bolt-v1-${{ matrix.os }}-${{ runner.arch }}-${{ steps.llvm.outputs.version }}
+          key: release-bolt-v2-${{ matrix.os }}-${{ steps.llvm.outputs.name }}
 
       - name: Install BOLT
         if: runner.os == 'Linux' && steps.bolt-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
-          LLVM_VERSION: ${{ steps.llvm.outputs.version }}
+          LLVM_NAME: ${{ steps.llvm.outputs.name }}
+          LLVM_TAG: ${{ steps.llvm.outputs.tag }}
         run: |
-          arch=X64; [ "$(uname -m)" = aarch64 ] && arch=ARM64
-          name="LLVM-$LLVM_VERSION-Linux-$arch"
-          mkdir -p "$RUNNER_TEMP/llvm"
-          curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$name.tar.zst" |
-            zstd -d --long=30 |
-            tar -x -C "$RUNNER_TEMP/llvm" --strip-components=1 --wildcards \
-              "$name/bin/llvm-bolt" "$name/bin/merge-fdata" "$name/lib/libbolt_rt_instr.a"
+          cd "$RUNNER_TEMP"
+          url="https://github.com/llvm/llvm-project/releases/download/$LLVM_TAG/$LLVM_NAME.tar.zst"
+          curl -fsSL "$url" -o "$LLVM_NAME.tar.zst"
+          checksum=$(sha256sum "$LLVM_NAME.tar.zst")
+          grep -Fx "$checksum" "$GITHUB_WORKSPACE/.github/bolt/archives.sha256" || { echo "::error::Unexpected checksum: $checksum"; exit 1; }
+          curl -fsSL "$url.jsonl" -o "$LLVM_NAME.tar.zst.jsonl"
+          gh attestation verify "$LLVM_NAME.tar.zst" --bundle "$LLVM_NAME.tar.zst.jsonl" --repo llvm/llvm-project \
+            --source-ref "refs/tags/$LLVM_TAG" --signer-workflow llvm/llvm-project/.github/workflows/release-binaries.yml
+          mkdir -p llvm
+          zstd -dc --long=30 "$LLVM_NAME.tar.zst" |
+            tar -x -C llvm --strip-components=1 --wildcards \
+              "$LLVM_NAME/bin/llvm-bolt" "$LLVM_NAME/bin/merge-fdata" "$LLVM_NAME/lib/libbolt_rt_instr.a"
+          rm "$LLVM_NAME.tar.zst"
 
       - name: Configure BOLT
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          LLVM_NAME: ${{ steps.llvm.outputs.name }}
         run: |
-          test -x "$RUNNER_TEMP/llvm/bin/llvm-bolt"
-          test -x "$RUNNER_TEMP/llvm/bin/merge-fdata"
-          test -s "$RUNNER_TEMP/llvm/lib/libbolt_rt_instr.a"
-          echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
+          # BOLT loads libraries relative to its executable. Keep any extra cached files off its search path.
+          cd "$(mktemp -d)"
+          install -D -t bin "$RUNNER_TEMP/llvm/bin/"{llvm-bolt,merge-fdata}
+          install -D -m644 -t lib "$RUNNER_TEMP/llvm/lib/libbolt_rt_instr.a"
+          sha256sum bin/llvm-bolt bin/merge-fdata lib/libbolt_rt_instr.a |
+            diff -u "$GITHUB_WORKSPACE/.github/bolt/$LLVM_NAME.sha256" -
+          echo "$PWD/bin" >> "$GITHUB_PATH"
 
       - name: BOLT and gates on the BOLT-optimized binaries
         if: runner.os == 'Linux'

@@ -56,6 +56,9 @@ compiler under the bench every six weeks, and the regression flag would blame wh
 An upgrade is a pull request of its own:
 
 1. Change `rust-version` in `Cargo.toml` and `channel` in `rust-toolchain.toml` together.
+   If `rustc -vV` reports a new LLVM version, refresh [the BOLT checksums](../.github/bolt/) for Linux X64 and ARM64.
+   Verify both `.tar.zst` archives with their [LLVM attestations](https://github.com/llvm/llvm-project/releases) as in
+   the release workflow before hashing the archives and the three extracted files with `sha256sum`.
 2. Fix what the new compiler rejects (CI sets Cargo's `build.warnings=deny`).
 3. Run the full Clippy command above on macOS and Linux and fix every new finding.
 4. Measure the instruction and peak-memory change per project before and after the upgrade and put it in the pull
