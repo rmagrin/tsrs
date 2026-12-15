@@ -63,6 +63,7 @@ fi
 for b in "${bins[@]}"; do
   [ -n "$(find "$work/$b.fdata.d" -name 'prof*' -size +0)" ] || { echo "::error::no BOLT profile from $b"; exit 1; }
   merge-fdata "$work/$b.fdata.d"/prof* > "$work/$b.fdata"
+  sha256sum "$work/$b.fdata"
   llvm-bolt "$dist/$b" -o "$work/$b.bolt" -data="$work/$b.fdata" "${flags[@]}" "${arch_flags[@]}" > "$work/$b.bolt.log" 2>&1 \
     || { cat "$work/$b.bolt.log"; exit 1; }
   grep -E 'BOLT-INFO: (basic block reordering|splitting|ICF)' "$work/$b.bolt.log" || true

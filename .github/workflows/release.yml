@@ -103,6 +103,7 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `dist_tag=${distTag(release.version)}\n`);
           JS
           test -s "docs/releases/$crate_version.md" || { echo "::error::Missing release notes for $crate_version"; exit 1; }
+          sha256sum Cargo.lock pnpm-lock.yaml rust-toolchain.toml bench/projects.json
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "crate_version=$crate_version" >> "$GITHUB_OUTPUT"
           echo "ts_commit=$(node npm/build.mjs --print-typescript-commit)" >> "$GITHUB_OUTPUT"
@@ -218,7 +219,9 @@ jobs:
           "$profdata" show "$RUNNER_TEMP/pgo/merged.profdata" | tail -5
           # The profile's hash is part of its path, and so of RUSTFLAGS: cargo rebuilds dependencies whenever the
           # profile changes.
-          sum=$(shasum -a 256 "$RUNNER_TEMP/pgo/merged.profdata" | cut -c1-16)
+          digest=$(shasum -a 256 "$RUNNER_TEMP/pgo/merged.profdata" | cut -d ' ' -f 1)
+          echo "PGO profile SHA-256 $digest"
+          sum=${digest:0:16}
           mv "$RUNNER_TEMP/pgo/merged.profdata" "$RUNNER_TEMP/pgo/$sum.profdata"
           echo "path=$RUNNER_TEMP/pgo/$sum.profdata" >> "$GITHUB_OUTPUT"
 
@@ -405,7 +408,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $profdata show $merged | Select-Object -Last 5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $sum = (Get-FileHash $merged -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
+          $digest = (Get-FileHash $merged -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "PGO profile SHA-256 $digest"
+          $sum = $digest.Substring(0, 16)
           $profile = Join-Path $env:RUNNER_TEMP "pgo/$sum.profdata"
           Move-Item $merged $profile
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$profile`n")
